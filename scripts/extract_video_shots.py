@@ -12,6 +12,7 @@ Use --edge-proofs on complex transitions to save entry and exit evidence as well
 from __future__ import annotations
 
 import argparse
+from bisect import bisect_left
 import json
 import os
 import re
@@ -29,12 +30,43 @@ def executable(env_name: str, fallback_name: str) -> str:
 
 
 def run(command: list[str]) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(command, check=True, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    return subprocess.run(command, check=True, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", errors="replace")
 
 
-def video_duration(ffprobe: str, video: Path) -> float:
-    result = run([ffprobe, "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", str(video)])
-    return float(result.stdout.strip())
+def video_timeline(ffprobe: str, video: Path) -> tuple[list[float], float]:
+    """Use decoded presentation times, including variable-rate and one-frame shots."""
+    result = run([
+        ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries",
+        "frame=best_effort_timestamp_time,duration_time,pkt_duration_time:stream=duration",
+        "-of", "json", str(video),
+    ])
+    data = json.loads(result.stdout)
+    frames = data.get("frames", [])
+    if not frames or any("best_effort_timestamp_time" not in frame for frame in frames):
+        raise RuntimeError("无法读取视频帧时间戳，请检查原片。")
+    raw = sorted(set(float(frame["best_effort_timestamp_time"]) for frame in frames))
+    times = [round(t - raw[0], 6) for t in raw]
+    last = frames[-1]
+    step = last.get("duration_time") or last.get("pkt_duration_time")
+    duration = float(data["streams"][0].get("duration", 0))
+    if step and float(step) > 0:
+        duration = times[-1] + float(step)
+    elif duration <= times[-1] and len(times) >= 2:
+        duration = times[-1] + times[-1] - times[-2]
+    if duration <= times[-1]:
+        raise RuntimeError("无法确定视频末帧时长，请检查原片。")
+    return times, round(duration, 6)
+
+
+def proof_times(times: list[float]) -> tuple[float, float, float]:
+    # Keep the ordinary 120 ms inset. Very short shots use their available frames.
+    mid = len(times) // 2
+    inset = min(0.12, (times[-1] - times[0]) / 4)
+    first = min(mid, bisect_left(times, times[0] + inset))
+    last = max(mid, bisect_left(times, times[-1] - inset))
+    if len(times) <= 4:
+        first, last = 0, len(times) - 1
+    return times[first], times[mid], times[last]
 
 
 def scene_candidates(ffmpeg: str, video: Path, threshold: float) -> list[float]:
@@ -42,13 +74,13 @@ def scene_candidates(ffmpeg: str, video: Path, threshold: float) -> list[float]:
         ffmpeg, "-hide_banner", "-i", str(video), "-filter:v", f"select='gt(scene,{threshold})',showinfo",
         "-an", "-f", "null", "-",
     ]
-    result = subprocess.run(command, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    result = subprocess.run(command, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", errors="replace")
     if result.returncode != 0:
         raise RuntimeError(result.stderr[-1200:])
     points = []
     for raw in re.findall(r"pts_time:([0-9.]+)", result.stderr):
         value = float(raw)
-        if not points or value - points[-1] > 0.08:
+        if not points or value > points[-1]:
             points.append(value)
     return points
 
@@ -60,9 +92,12 @@ def timestamp(seconds: float) -> str:
 
 def extract_frame(ffmpeg: str, source: Path, moment: float, target: Path) -> None:
     run([
-        ffmpeg, "-hide_banner", "-ss", f"{moment:.3f}", "-i", str(source),
-        "-frames:v", "1", "-q:v", "2", "-n", str(target),
+        ffmpeg, "-hide_banner", "-ss", f"{max(0.0, moment - 0.000001):.6f}", "-i", str(source),
+        "-map", "0:v:0", "-frames:v", "1", "-q:v", "2", "-n", str(target),
     ])
+    with target.open("rb") as image:
+        if image.read(2) != b"\xff\xd8" or image.seek(-2, 2) < 2 or image.read(2) != b"\xff\xd9":
+            raise OSError(f"截图不完整：{target.name}")
 
 
 def main() -> int:
@@ -84,42 +119,44 @@ def main() -> int:
     try:
         ffmpeg = executable("FFMPEG_BIN", "ffmpeg")
         ffprobe = executable("FFPROBE_BIN", "ffprobe")
-        duration = video_duration(ffprobe, source)
+        times, duration = video_timeline(ffprobe, source)
         cuts = scene_candidates(ffmpeg, source, args.threshold)
-    except RuntimeError as error:
+    except (RuntimeError, OSError, ValueError, subprocess.CalledProcessError) as error:
         print(str(error), file=sys.stderr)
         return 2
 
-    boundaries = [0.0] + [cut for cut in cuts if 0.08 < cut < duration - 0.08] + [duration]
-    boundaries = sorted(set(round(item, 3) for item in boundaries))
+    boundaries = {0, len(times)}
+    for cut in cuts:
+        pos = bisect_left(times, cut)
+        near = min(range(max(0, pos - 1), min(len(times), pos + 1)), key=lambda i: abs(times[i] - cut))
+        boundaries.add(near)
+    boundaries = sorted(boundaries)
     output = args.output_dir.expanduser().resolve()
     output.mkdir(parents=True, exist_ok=True)
     manifest = []
-    for index, (start, end) in enumerate(zip(boundaries, boundaries[1:]), start=1):
-        frame_time = min(end - 0.04, max(start + 0.04, (start + end) / 2))
+    for index, (lo, hi) in enumerate(zip(boundaries, boundaries[1:]), start=1):
+        start = times[lo]
+        end = times[hi] if hi < len(times) else duration
+        entry, frame_time, exit_time = proof_times(times[lo:hi])
         target = output / f"shot_{index:03d}_{timestamp(start).replace(':', '-')}.jpg"
         frame_id = f"S{index:03d}@{timestamp(frame_time)}"
         try:
             extract_frame(ffmpeg, source, frame_time, target)
-        except subprocess.CalledProcessError as error:
-            print(error.stderr[-1200:], file=sys.stderr)
+        except (subprocess.CalledProcessError, OSError) as error:
+            print((getattr(error, "stderr", None) or str(error))[-1200:], file=sys.stderr)
             return 3
         edge_proofs = []
         if args.edge_proofs:
-            proof_times = [
-                ("in", min(end - 0.04, max(start + 0.04, start + 0.12))),
-                ("out", max(start + 0.04, end - 0.12)),
-            ]
-            for label, proof_time in proof_times:
+            for label, proof_time in [("in", entry), ("out", exit_time)]:
                 proof_target = output / f"shot_{index:03d}_{label}_{timestamp(proof_time).replace(':', '-')}.jpg"
                 try:
                     extract_frame(ffmpeg, source, proof_time, proof_target)
-                except subprocess.CalledProcessError as error:
-                    print(error.stderr[-1200:], file=sys.stderr)
+                except (subprocess.CalledProcessError, OSError) as error:
+                    print((getattr(error, "stderr", None) or str(error))[-1200:], file=sys.stderr)
                     return 3
                 edge_proofs.append({
                     "position": label,
-                    "frame_time_seconds": round(proof_time, 3),
+                    "frame_time_seconds": proof_time,
                     "frame_timecode": timestamp(proof_time),
                     "screenshot": proof_target.name,
                 })
@@ -128,10 +165,10 @@ def main() -> int:
             "frame_id": frame_id,
             "start_seconds": start,
             "end_seconds": end,
-            "duration_seconds": round(end - start, 3),
+            "duration_seconds": round(end - start, 6),
             "start_timecode": timestamp(start),
             "end_timecode": timestamp(end),
-            "frame_time_seconds": round(frame_time, 3),
+            "frame_time_seconds": frame_time,
             "frame_timecode": timestamp(frame_time),
             "screenshot": target.name,
             "edge_proofs": edge_proofs,

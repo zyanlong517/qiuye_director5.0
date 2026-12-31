@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Validate a structured V5.0 delivery plan before it is presented as final.
+"""Validate a structured V5.1 delivery plan before it is presented as final.
 
 Usage:
   python3 validate_delivery_consistency.py plan.json
 
-The validator is optional for workbenches that can execute local scripts. It
+Run before producing final work when local execution is available. It
 checks measurable delivery invariants only; visual review and creative judgment
 remain required.
 """
@@ -18,8 +18,18 @@ import sys
 import math
 from pathlib import Path
 if __package__:
+    from .story_proof import story_issues,check_locked_script
+    from .action_guard import check_action,action_notes
+    from .creative_checks import check_creative
+    from .drama_checks import check_drama, check_performance, drama_notes
+    from .continuity_checks import check_plan, movement_notes, legacy_notes, check_legacy_cuts, rehearsal_notes
     from .prompt_checks import turnaround_issue, shot_issue
 else:
+    from story_proof import story_issues,check_locked_script
+    from action_guard import check_action,action_notes
+    from creative_checks import check_creative
+    from drama_checks import check_drama, check_performance, drama_notes
+    from continuity_checks import check_plan, movement_notes, legacy_notes, check_legacy_cuts, rehearsal_notes
     from prompt_checks import turnaround_issue, shot_issue
 
 
@@ -44,13 +54,16 @@ def has_text(value: object) -> bool:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="校验 V5.0 分镜/拉片/短剧交付的一致性")
+    parser = argparse.ArgumentParser(description="校验 V5.1 分镜/拉片/短剧交付的一致性")
     parser.add_argument("plan", type=Path, help="包含目标时长、镜头或场景证据的 JSON 文件")
+    parser.add_argument("--script", type=Path, help="UTF-8 剧本定稿，E 核正文和转折，B/C 核锁稿对白")
+    parser.add_argument("--legacy-plan",action="store_true",help="仅回读缺少创意记录的旧计划，不作为本版验收")
     args = parser.parse_args()
 
     try:
-        payload = json.loads(args.plan.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+        payload = json.loads(args.plan.read_text(encoding="utf-8-sig"))
+        final_text = args.script.read_text(encoding="utf-8-sig") if args.script else None
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         print(f"无法读取计划文件：{exc}", file=sys.stderr)
         return 2
 
@@ -74,7 +87,7 @@ def main() -> int:
     version = str(payload.get("schema_version", ""))
     # Inherit prior checks by task. Unknown or omitted versions must not disable them.
     match = re.match(r"^[vV]?(\d+)\.(\d+)", version.strip())
-    v = tuple(map(int,match.groups())) if match else (5,0)
+    v = tuple(map(int,match.groups())) if match else (5,1)
     director_checks = creative and (mode in {"A","B","C","ai_storyboard","live_storyboard"} or
                                      payload.get("v42_checks") or v >= (4,2))
     full_b = is_b and v >= (5,0)
@@ -94,17 +107,17 @@ def main() -> int:
     if full_b:
         characters = payload.get("characters")
         if not isinstance(characters, list):
-            error(errors, "03 需要 characters 角色造型数组，无角色时使用 []")
+            error(errors, "资产图需要 characters 角色造型数组，无角色时使用 []")
             characters = []
         for index, role in enumerate(characters, 1):
             name = role.get("name") if isinstance(role, dict) else None
             if not isinstance(name, str) or not name.strip() or name in names:
-                error(errors, f"03 第 {index} 项缺少唯一的角色造型名称 name")
+                error(errors, f"资产图第 {index} 项缺少唯一的角色造型名称 name")
                 continue
             names.add(name)
             issue = turnaround_issue(role.get("turnaround_prompt"))
             if issue:
-                error(errors, f"03 {name} {issue}（turnaround_prompt）")
+                error(errors, f"资产图 {name} {issue}（turnaround_prompt）")
     for i,sh in enumerate(shots,1):
         if not isinstance(sh,dict):
             durations.append(0.0)
@@ -124,7 +137,7 @@ def main() -> int:
             else:
                 for name in roles:
                     if not isinstance(name, str) or name not in names:
-                        error(errors, f"第 {i} 镜引用了 03 未登记的角色造型 {name}")
+                        error(errors, f"第 {i} 镜引用了资产图未登记的角色造型 {name}")
             issue = shot_issue(sh.get("image_prompt"), sh.get("prompt"))
             if issue:
                 error(errors, f"04 第 {i} 镜 {issue}")
@@ -138,13 +151,13 @@ def main() -> int:
     if full_b:
         refs = payload.get("references")
         if not isinstance(refs,list) or not refs:
-            error(errors,"缺少 references，须核对各表成片镜号")
+            error(errors,"缺少 references，须核对各页成片镜号")
         seen = set()
         for ref in refs if isinstance(refs,list) else []:
-            if (not isinstance(ref,dict) or ref.get("sheet") not in ("02","03","04","05","06") or
+            if (not isinstance(ref,dict) or ref.get("sheet") not in ("01","02","03","04","05","06") or
                 not isinstance(ref.get("uid"),str) or ref.get("uid") not in keys or
                 type(ref.get("shot_no")) is not int or keys[ref["uid"]] != ref["shot_no"]):
-                error(errors, f"跨表引用与最终镜号不一致 {ref}")
+                error(errors, f"跨页引用与最终镜号不一致 {ref}")
                 continue
             entry=(ref["sheet"],ref["uid"])
             if ref["sheet"]=="04" and entry in seen:
@@ -153,7 +166,7 @@ def main() -> int:
         for key,num in keys.items():
             if ("04",key) not in seen:
                 error(errors,f"04 缺第 {num} 镜的制作指导")
-        for tab in ("02","03","05"):
+        for tab in (("01" if any(k=="01" for k,v in seen) else "02"),"03","05"):
             if not any(pair[0]==tab for pair in seen):
                 error(errors,f"{tab} 未提供成片镜号的对应关系")
         if len(shots)>1 and all(isinstance(s,dict) and s.get("priority")=="必留" for s in shots) and not has_text(payload.get("all_essential_reason")):
@@ -275,14 +288,14 @@ def main() -> int:
                     error(errors, f"第 {position} 个剧情锚点缺少 {field}。")
 
         if not isinstance(scenes, list) or not scenes:
-            error(errors, "V5.0 创意交付缺少 scenes：无法检查对白、变化与角度方案。")
+            error(errors, "V5.1 创意交付缺少 scenes：无法检查对白、变化与角度方案。")
 
     for position, scene in enumerate(scenes if isinstance(scenes, list) else [], start=1):
         if not isinstance(scene, dict):
             error(errors, f"第 {position} 场不是对象。")
             continue
         for field in ("character_goal", "obstacle_or_new_information", "change", "exit"):
-            if not str(scene.get(field, "")).strip():
+            if not isinstance(scene.get(field), str) or not scene[field].strip():
                 error(errors, f"第 {position} 场缺少 {field}。")
         if not has_text(scene.get("key_dialogue")) and not has_text(scene.get("silent_reason")) and not scene.get("dialogue_turns"):
             error(errors, f"第 {position} 场既没有 key_dialogue，也没有 silent_reason。")
@@ -290,12 +303,13 @@ def main() -> int:
             dialogue_mode = scene.get("dialogue_mode", "")
             turns = scene.get("dialogue_turns", [])
             participants = scene.get("participants", [])
-            if dialogue_mode in {"dialogue", "mixed"}:
+            if dialogue_mode in ("dialogue", "mixed"):
                 if not isinstance(turns, list) or not turns:
                     error(errors, f"第 {position} 场依靠对白推进，但缺少 dialogue_turns。")
-                if isinstance(participants, list) and len(participants) >= 2 and isinstance(turns, list) and len(turns) < 2:
-                    error(errors, f"第 {position} 场有多名人物，却只有不足 2 个对白回合。")
-            elif dialogue_mode in {"visual", "silent"} and not has_text(scene.get("silent_reason")):
+                if (isinstance(participants, list) and len(participants) >= 2 and isinstance(turns, list) and len(turns) < 2
+                    and not any(has_text(scene.get(x)) for x in ("response_action","deferred_response"))):
+                    error(errors, f"第 {position} 场缺另一方的接话、动作回应或延后回应依据。")
+            elif dialogue_mode in ("visual", "silent") and not has_text(scene.get("silent_reason")):
                 error(errors, f"第 {position} 场为少对白/无对白场，但缺少 silent_reason。")
             if scene.get("key_scene") is True:
                 angle_plan = scene.get("angle_plan", [])
@@ -312,14 +326,52 @@ def main() -> int:
                     if not any(isinstance(item, dict) and item.get("special_observation") is True for item in angle_plan):
                         error(errors, f"第 {position} 场缺少有叙事作用的特殊观察角度。")
 
+    if drama:
+        check_drama(payload, errors)
+        check_performance(payload, final_text, errors)
+        for note in drama_notes(payload, final_text):
+            print("试读提醒 ·", note)
+        if args.script and not errors:
+            print("已核计划台词与所填转折摘句在定稿中的文字次序，人物动机和演出时长仍要试读。")
+    elif args.script and mode in {"B","C","ai_storyboard","live_storyboard"}:
+        if not errors:
+            check_locked_script(payload,final_text,errors)
+            if not errors:
+                print("已对照原剧本中识别出的发言和锁定记录。未标注的台词、角色动作和结局仍须逐场复读。")
+    elif args.script:
+        error(errors,"--script 用于交付 E 或 B/C 的文字定稿")
+    if creative:
+        if args.legacy_plan and "creative" in payload:
+            error(errors,"已有创意记录，不能使用 --legacy-plan 略过核对")
+        if "creative" in payload or (v >= (5,1) and not args.legacy_plan):
+            errors.extend(check_creative(payload,full=True))
+        else:
+            print("旧计划兼容检查，未做本次创意验收，不可用作新版交付。")
+    if creative and v >= (5,1) and (is_b or not args.legacy_plan):
+        check_plan(payload, errors, legacy=args.legacy_plan)
+        if not args.legacy_plan and not errors:
+            errors.extend(story_issues(payload))
+            check_action(payload,errors)
+            for notice in action_notes(payload):
+                print("动作复看 ·",notice)
+        for notice in rehearsal_notes(payload):
+            print("排演提醒 ·",notice)
+        for notice in movement_notes(shots):
+            print("运镜复看 ·",notice)
+    if is_b and v < (5,1):
+        print("旧版计划仅按原字段初筛，未检查 5.1 资产和结构化场记。")
+        for notice in dict.fromkeys([*legacy_notes(shots),*check_legacy_cuts(shots)]):
+            print("请复看 ·",notice)
     if errors:
         print("交付校验未通过：")
         for item in errors:
             print(f"- {item}")
         return 1
-    suffix = "，已执行 V5.0 导演决策校验" if director_checks else ""
-    note = f"，逐镜合计={total:.2f}s" if shots else "，仅检查场景字段，需另核台词和时长"
-    print(f"交付校验通过：模式={mode}{note}{suffix}。")
+    if creative and "creative" in payload:
+        print("已核对创意短样与计划摘句，仍需按最终格号或镜号核查实际成品。")
+    suffix = "，已核对计划字段，仍需检查实际画面和接点" if director_checks else ""
+    note = f"，逐镜合计={total:.2f}s" if shots else "，已检查场次、回应及提供的时长预算，须逐场试读复核"
+    print(f"计划初筛通过：模式={mode}{note}{suffix}。")
     return 0
 
 

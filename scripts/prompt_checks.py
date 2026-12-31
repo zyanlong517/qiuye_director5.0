@@ -1,4 +1,4 @@
-"""Structural prompt checks shared by the V5.0 B plan and workbook."""
+"""Structural prompt checks shared by the V5.1 B plan and HTML storyboard."""
 import re
 
 
@@ -32,4 +32,19 @@ def shot_issue(image, video):
         return "缺视频生成提示词或静帧后期操作（prompt）"
     if clean(image) == clean(video):
         return "图片与视频提示词相同，请分别写单幅画面与动态或后期操作"
+    return ""
+
+
+def asset_issue(kind, value):
+    """Check for usable, independent content; visual quality is reviewed separately."""
+    if kind not in {"场景", "道具", "产品"}:
+        return "类别限场景、道具或产品"
+    if not usable(value) or re.fullmatch(
+        r"(?:无[需须].*|不生成.*|随(?:场景|人物|角色|主图).*|同上.*|参[考照]上.*|"
+        r"场景|道具|产品|参考图片生成提示词（可直接复制）|另见.*|已提供|见图|见附件)", clean(value)
+    ) or re.fullmatch(r"[^，。；\n]+\.(?:png|jpe?g|webp)",clean(value)):
+        return "缺独立可复制的%s参考图提示词" % kind
+    # Reject bare names and placeholders, not short but specific visual descriptions.
+    if len(clean(value)) < 8:
+        return "%s提示词仅有短标签，请写出可见特征" % kind
     return ""

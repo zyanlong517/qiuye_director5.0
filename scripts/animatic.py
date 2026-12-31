@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
-"""Local editorial timing preview from a validated full-B workbook."""
+"""Local editorial timing preview from a validated B/C viewer."""
 import argparse
 import csv
 from pathlib import Path
 import shutil
 import subprocess
 from tempfile import TemporaryDirectory
-from check_delivery_b import inspect_workbook, BAD, require
+if __package__:
+    from .storyboard_checks import ERRORS, require
+    from .review_frames import read_timeline, image_ext
+else:
+    from storyboard_checks import ERRORS, require
+    from review_frames import read_timeline, image_ext
 
 def executable(custom):
     if custom:
@@ -44,7 +49,7 @@ def render(items, args):
             frames = round(end*args.fps) - prior
             require(frames >= 1, f"镜 {num} 不足一帧，请修改时长或帧率")
             prior += frames
-            src = tmp / ("image.png" if pic.startswith(b'\x89PNG') else "image.jpg")
+            src = tmp / ("image." + image_ext(pic))
             src.write_bytes(pic)
             name = f"shot{num}.mp4"
             run(ff+["-loop","1","-framerate",str(args.fps),"-i",str(src),"-frames:v",str(frames),
@@ -60,7 +65,7 @@ def render(items, args):
             shutil.copyfileobj(src,dst)
 
 def main():
-    p=argparse.ArgumentParser(description="从交付 B 的实际图片与秒数制作静帧预演。只使用本地素材。")
+    p=argparse.ArgumentParser(description="从 B/C HTML 的实际图片与秒数制作静帧预演。只使用本地素材。")
     p.add_argument("file",type=Path)
     group=p.add_mutually_exclusive_group(required=True)
     group.add_argument("--output",type=Path,help="新建 .mp4")
@@ -73,8 +78,7 @@ def main():
     try:
         target=args.timeline or args.output
         require(not target.exists(),"输出文件已存在，请换新文件名")
-        # Earlier V5.0 sheets also carry a valid 01 timeline.
-        items=inspect_workbook(args.file, timeline_only=True)
+        items=read_timeline(args.file,split_pairs=True) if args.output else read_timeline(args.file)
         if args.timeline:
             require(target.suffix.lower()==".csv" and not args.audio, "时间表请指定 .csv，不能挂音轨")
             with target.open("x",encoding="utf-8-sig",newline="") as f:
@@ -89,8 +93,9 @@ def main():
             if args.audio:
                 require(args.audio.is_file(),"找不到临时音频")
             render(items,args)
-        print(f"已输出 {target} · {len(items)} 镜 · 计划 {sum(row[1] for row in items):.2f} 秒")
-    except BAD as e:
+        n_shots=sum(not str(row[0]).endswith("b") for row in items)
+        print(f"已输出 {target} · {n_shots} 镜 · 计划 {sum(row[1] for row in items):.2f} 秒")
+    except ERRORS as e:
         p.exit(1,f"预演未完成 · {e}\n")
 
 if __name__ == "__main__":
