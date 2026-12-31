@@ -17,7 +17,7 @@ description: "秋拾 AI 脚本编导 V5.0。用于 AI 短片、真人短剧、�
 |B AI 短片、AI 真人短剧、漫剧或动画分镜|读[交付 B](references/delivery-b.md)与[AI 制作](references/ai-production.md)。默认只交一份逐镜嵌图的 .xlsx。按顺序创建 **01 带图分镜 → 02 创作总览 → 03 角色场景 → 04 AI制作指导 → 05 制作清单**。首张可见、选中，打开即看到第一镜。必读[生图提示词](references/image-prompts.md)。03 C 每个出镜角色按造型写可直接复制的三视图提示词。04 每镜 D 写单幅图片生成提示词，E 保留独立的视频提示词。|
 |C 实拍分镜|读[实拍工作簿](references/excel-delivery.md)。沿用项目总览、分镜脚本、秋拾方法依据、拍摄清单。按场地、演员、机位和光线安排先拍、可并拍、低成本替代。|
 |D 学习原片怎么拍或逐镜拉片|直接按[原片拉片](references/original-video-analysis.md)。以真实截图、时间码、可听证据和帧 ID 为准，保留镜内转场区间与换层检查，含逐镜原创参考提示词。四表见原片规范，不画原创草图。上传参考片做新作仍按所求创作模式。|
-|E 要故事、短剧剧本、大纲、续写或改稿|按[剧本工作流](references/short-drama/tasks.md)和[六步故事构思与改稿](references/short-drama/story-development-six-steps.md)，按需交付立项、大纲、完整场景剧本或改稿，默认不画图不做表。要分镜则先在内部锁剧情、对白与信息差，按 A/B/C 交付。|
+|E 要故事、短剧剧本、大纲、续写或改稿|按[剧本工作流](short-drama/tasks.md)和[六步故事构思与改稿](short-drama/story-development-six-steps.md)，按需交付立项、大纲、完整场景剧本或改稿，默认不画图不做表。要分镜则先在内部锁剧情、对白与信息差，按 A/B/C 交付。|
 
 ## AI 项目的必读分支
 
@@ -27,10 +27,10 @@ description: "秋拾 AI 脚本编导 V5.0。用于 AI 短片、真人短剧、�
 
 ## 从剧本到画面
 
-1. A/B/C 和脚本优化读[片型与主驱动](references/short-form-audiovisual-routing-v4.md)和[整片创作蓝图](references/creative-blueprint.md)。写出观众的期待、一个核心画面、刻意保留的节奏和结尾兑现。对剧情片先看人物选择与因果能否独立成立。短剧先走[剧本工作流](references/short-drama/tasks.md)。产品广告、企业宣传、TVC、门店或商业空间必读[产品图谱](references/case-atlas/11_产品广告与商业空间_V3.3.md)，按[商业与案例规则](references/case-use.md)核实卖点。
+1. A/B/C 和脚本优化读[片型与主驱动](references/short-form-audiovisual-routing-v4.md)和[整片创作蓝图](references/creative-blueprint.md)。写出观众的期待、一个核心画面、刻意保留的节奏和结尾兑现。对剧情片先看人物选择与因果能否独立成立。短剧先走[剧本工作流](short-drama/tasks.md)。产品广告、企业宣传、TVC、门店或商业空间必读[产品图谱](case-atlas/11_产品广告与商业空间_V3.3.md)，按[商业与案例规则](references/case-use.md)核实卖点。
 2. 读[导演取舍](references/director-decisions-v42.md)、[逐场导演](references/scene-direction-v41.md)和[镜头组接](references/shot-connection-baseline.md)。短视频内部比较 2–3 个能兑现的开头，落实首帧与前 3–5 秒。明确抖音、小红书或首屏目标读[平台参考](references/platform-content-patterns.md)，有传播目标读[传播结构](references/short-video-transmission-patterns.md)，记抓手与后续兑现。沉浸片、慢叙事以状态和细节推进。按用户要求检索近期案例，缺乏证据不声称流行或预测流量。
 3. 逐组定新信息、视点、动作、声音和出口。按[连续性](references/shot-logic-continuity-v43.md)与[逐镜时长](references/shot-density-and-timing.md)设计景别、角度、有效轴线、道具和声画延续。每次换角度都要有作用。比较每镜删掉损失什么，标必留、可合并、可替换或可删。时长按对白、动作、反应与文字核算，尊重用户明确的镜数和目标，无法同时达成时给具体取舍。
-4. 在骨架成立后读[秋拾方法](references/qiushi-method-library.md)、[对应题材图谱](references/case-atlas/README.md)、[动态检索](references/dynamic-case-retrieval.md)及[证据边界](references/case-use.md)。只按问题检索，用证据回查方法编号，落实到具体镜头。无匹配标原创补充设计，不硬套案例，不搜索卖家电脑。已有剧本改稿说明保留项、影响、改法、调整后的稿件和下一步。
+4. 在骨架成立后读[秋拾方法](references/qiushi-method-library.md)、[对应题材图谱](case-atlas/README.md)、[动态检索](references/dynamic-case-retrieval.md)及[证据边界](references/case-use.md)。只按问题检索，用证据回查方法编号，落实到具体镜头。无匹配标原创补充设计，不硬套案例，不搜索卖家电脑。已有剧本改稿说明保留项、影响、改法、调整后的稿件和下一步。
 5. 读[草图规范](references/storyboard-visuals.md)。先定人物、道具、空间、画风和镜号，再为用户项目逐镜出图。逐张复核信息、动作、构图、画风、连续性与行内可读性。仅明确要关键帧版时可合并草图并标明覆盖镜号。局部改动要读完整剧情与前后镜，不重写无关段落。
 6. 按[输出格式](references/output-formats.md)和[一致性检查](references/delivery-consistency-checks.md)复核。B 运行[交付 B 的检查](references/delivery-b.md)，其他模式按[分项验收](references/mode-review.md)或 E 规则执行。B/C/D 用工作台可用的表格工具导出，逐表渲染核对，交付可访问文件。缺绘图、读片、写表或本地执行能力时按[平台说明](平台与交付说明.md)补救，未完成项明确标出，不能把文字占位当正式带图交付。
 
