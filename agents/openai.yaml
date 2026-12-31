@@ -1,0 +1,7 @@
+interface:
+  display_name: "秋拾 AI 脚本编导"
+  short_description: "V5.0 · AI 短片、短剧和漫剧创作，带图分镜、角色三视图及逐镜生图提示词"
+  default_prompt: "使用 $qiushi-ai-script-director，按我的故事和制作条件设计 AI 短片，交付含逐镜草图、角色三视图提示词、逐镜图片和视频提示词的分镜表，标出先试哪些镜头、如何衔接以及生成失败时怎么改。"
+
+policy:
+  allow_implicit_invocation: true
